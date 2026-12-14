@@ -1105,10 +1105,10 @@ export const MirrorsView: React.FC = () => {
     </Form>
   );
 
-  const refreshModal = (
+  const refreshModal = refreshModalOpen && (
     <Modal
       variant={ModalVariant.large}
-      isOpen={refreshModalOpen}
+      isOpen
       onClose={closeRefreshModal}
       aria-labelledby={refreshTitleId}
     >
@@ -1203,7 +1203,7 @@ export const MirrorsView: React.FC = () => {
               <Table aria-label="Preview mirrors" variant="compact">
                 <Thead noWrap>
                   <Tr>
-                    <Th width={10}></Th>
+                    <Th width={10} screenReaderText="Change" />
                     <Th>URL</Th>
                     <Th width={20}>Country</Th>
                   </Tr>
