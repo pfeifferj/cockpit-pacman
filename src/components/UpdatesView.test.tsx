@@ -29,6 +29,12 @@ const SYNC_TIMES = {
   oldest_database_at: mockUpdatesResponse.oldest_database_at,
 };
 
+function latestHealthPost() {
+  return mockTransportControl.mock.calls
+    .filter(([command, payload]) => command === "notify" && payload?.board === "overview:health")
+    .pop()?.[1];
+}
+
 const systemChange = vi.hoisted(() => {
   const listeners = new Set<{ listener: (kind: "system" | "sync") => void; kinds: ("system" | "sync")[] }>();
   return {
@@ -390,12 +396,13 @@ describe("UpdatesView", () => {
     });
   });
 
-  describe("Overview Health page_status", () => {
+  describe("Cockpit update status", () => {
     const notifyCalls = () =>
       mockTransportControl.mock.calls.filter(([command]) => command === "notify");
 
     it("publishes 'up to date' when checkUpdates returns no updates", async () => {
-      mockCheckUpdates.mockResolvedValue({ updates: [], warnings: [], ...SYNC_TIMES });
+      const lastSyncAt = 1_750_000_000;
+      mockCheckUpdates.mockResolvedValue({ updates: [], warnings: [], ...SYNC_TIMES, last_sync_at: lastSyncAt });
       render(<UpdatesView />);
       await waitFor(() => {
         expect(
@@ -405,9 +412,13 @@ describe("UpdatesView", () => {
           }),
         ).toBe(true);
       });
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{ type: "check", title: `No updates when last checked ${new Date(lastSyncAt * 1000).toLocaleString()}` }],
+      });
     });
 
-    it("publishes update count when updates are available", async () => {
+    it("publishes the update count and Overview Health link", async () => {
       mockCheckUpdates.mockResolvedValue({
         updates: [
           mockUpdatesResponse.updates[0],
@@ -426,10 +437,14 @@ describe("UpdatesView", () => {
           }),
         ).toBe(true);
       });
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{ type: "enhancement", title: "3 updates available", link: "pacman" }],
+      });
     });
 
-    it("publishes error status when checkUpdates throws", async () => {
-      mockCheckUpdates.mockRejectedValue(new Error("backend offline"));
+    it("publishes a generic error status when checkUpdates throws", async () => {
+      mockCheckUpdates.mockRejectedValue(new Error("secret internal detail"));
       render(<UpdatesView />);
       await waitFor(() => {
         expect(
@@ -442,19 +457,12 @@ describe("UpdatesView", () => {
           }),
         ).toBe(true);
       });
-    });
-
-    it("error payload never leaks exception message", async () => {
-      mockCheckUpdates.mockRejectedValue(new Error("secret internal detail"));
-      render(<UpdatesView />);
-      await waitFor(() => {
-        expect(notifyCalls().length).toBeGreaterThan(0);
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{ type: "error", title: "Failed to check for package updates", link: "pacman" }],
       });
       for (const [, payload] of notifyCalls()) {
-        const status = (payload as { page_status?: { title?: string } }).page_status;
-        if (status?.title) {
-          expect(status.title).not.toContain("secret internal detail");
-        }
+        expect(JSON.stringify(payload)).not.toContain("secret internal detail");
       }
     });
   });
@@ -3476,6 +3484,10 @@ describe("UpdatesView", () => {
       render(<UpdatesView />);
       expect(await screen.findByText("Last scheduled upgrade failed")).toBeInTheDocument();
       expect(screen.getByText(/disk full/)).toBeInTheDocument();
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{ type: "error", title: "Last scheduled upgrade failed", link: "pacman" }],
+      });
     });
 
     it("shows a warning alert when the last scheduled run was deferred", async () => {
@@ -3656,13 +3668,21 @@ describe("UpdatesView", () => {
     });
 
     it("falls back to the database build time when no sync is recorded", async () => {
-      upToDate(null, builtAt());
+      const oldestDatabaseAt = builtAt();
+      upToDate(null, oldestDatabaseAt);
       render(<UpdatesView />);
 
       expect(await screen.findByRole("heading", { name: /No updates (when last checked|in package databases from)/ })).toBeInTheDocument();
       expect(screen.getByText(/^Package databases from/).querySelector("time")).toHaveTextContent("3 days ago");
       expect(screen.getByText(/^No newer packages in package databases from/).querySelector("time")).toHaveTextContent("3 days ago");
       expect(screen.queryByText(/^Checked for updates/)).not.toBeInTheDocument();
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{
+          type: "check",
+          title: `No updates in package databases from ${new Date(oldestDatabaseAt * 1000).toLocaleString()}`,
+        }],
+      });
     });
 
     it("an unprivileged up-to-date state names the check age and never claims the system is current", async () => {
@@ -3688,16 +3708,23 @@ describe("UpdatesView", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         setPermission(false);
-        upToDate(checkedAt(), builtAt());
+        const lastSyncAt = checkedAt();
+        const healthPost = {
+          board: "overview:health",
+          notifications: [{ type: "check", title: `No updates when last checked ${new Date(lastSyncAt * 1000).toLocaleString()}` }],
+        };
+        upToDate(lastSyncAt, builtAt());
         render(<UpdatesView />);
 
         const heading = await screen.findByRole("heading", { name: "No updates when last checked 2 hours ago" });
         expect(heading.querySelector("time")).toHaveAttribute("tabindex", "0");
+        expect(latestHealthPost()).toEqual(healthPost);
         vi.setSystemTime(Date.now() + 3600_000);
         await act(async () => {
           vi.advanceTimersByTime(60_000);
         });
         expect(heading).toHaveTextContent("No updates when last checked 3 hours ago");
+        expect(latestHealthPost()).toEqual(healthPost);
       } finally {
         vi.useRealTimers();
       }
@@ -3735,6 +3762,10 @@ describe("UpdatesView", () => {
       await waitFor(() => expect(mockTransportControl).toHaveBeenCalledWith("notify", {
         page_status: { type: "warning", title: "Some package databases have never been synced" },
       }));
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{ type: "warning", title: "Some package databases have never been synced", link: "pacman" }],
+      });
       expect(pageStatusTitles()).not.toContain("System is up to date");
     });
   });
@@ -4510,6 +4541,10 @@ describe("UpdatesView", () => {
 
       await screen.findByText(/1 of 1 update/);
       expect(mockCheckUpdates).toHaveBeenCalled();
+      expect(latestHealthPost()).toEqual({
+        board: "overview:health",
+        notifications: [{ type: "enhancement", title: "1 update available", link: "pacman" }],
+      });
       expect(mockSyncDatabase).not.toHaveBeenCalled();
       expect(mockFetchNews).not.toHaveBeenCalled();
       expect(mockGetSignoffList).not.toHaveBeenCalled();

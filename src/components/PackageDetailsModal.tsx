@@ -19,19 +19,21 @@ export const PackageDetailsModal: React.FC<PackageDetailsPanelProps> = (props) =
 
   return (
     <>
-      <Modal
-        id={modalId}
-        variant={ModalVariant.medium}
-        isOpen={parts.isShown}
-        onClose={parts.close}
-        onEscapePress={parts.inOptdep ? parts.back : undefined}
-        aria-labelledby={titleId}
-        data-details-for={parts.name}
-      >
-        <ModalHeader labelId={titleId} title={parts.title} />
-        <ModalBody aria-busy={parts.isBusy || undefined}>{parts.body}{parts.notices}</ModalBody>
-        {parts.footer && <ModalFooter>{parts.footer}</ModalFooter>}
-      </Modal>
+      {parts.isShown && (
+        <Modal
+          id={modalId}
+          variant={ModalVariant.medium}
+          isOpen
+          onClose={parts.close}
+          onEscapePress={parts.inOptdep ? parts.back : undefined}
+          aria-labelledby={titleId}
+          data-details-for={parts.name}
+        >
+          <ModalHeader labelId={titleId} title={parts.title} />
+          <ModalBody aria-busy={parts.isBusy || undefined}>{parts.body}{parts.notices}</ModalBody>
+          {parts.footer && <ModalFooter>{parts.footer}</ModalFooter>}
+        </Modal>
+      )}
       {parts.overlays}
     </>
   );

@@ -128,7 +128,7 @@ import { PreflightConfirmModal } from "./PreflightConfirmModal";
 import { RowSelectCell } from "./RowSelectCell";
 import { NavigationProvider, useNavigation, type CacheContext } from "../contexts/NavigationContext";
 import { useAnnounce } from "../contexts/AnnouncerContext";
-import { formatRelativeTime } from "../timeFormat";
+import { formatFullTimestamp, formatRelativeTime } from "../timeFormat";
 
 type PageStatus = {
   type?: "info" | "warning" | "error" | null;
@@ -136,8 +136,17 @@ type PageStatus = {
   details?: { pficon?: string; link?: false };
 };
 
-function publishPageStatus(status: PageStatus | null): void {
+function publishUpdateStatus(status: PageStatus, healthTitle = status.title): void {
+  // Cockpit shells read page_status for the navigation icon.
   cockpit.transport.control("notify", { page_status: status });
+  cockpit.transport.control("notify", {
+    board: "overview:health",
+    notifications: [{
+      type: status.details?.pficon ?? status.type ?? null,
+      title: healthTitle,
+      ...(status.details?.link === false ? {} : { link: "pacman" }),
+    }],
+  });
 }
 
 // Unix seconds. lastSyncAt is when the databases were last synced, from
@@ -165,11 +174,11 @@ function databaseAge(times: DatabaseTimes, checked: string, from: string): React
     : <>{from} <TimeAgo timestamp={times.oldestDatabaseAt} /></>;
 }
 
-function upToDateTitle(_admin: boolean | null, times: DatabaseTimes): string {
+function upToDateTitle(_admin: boolean | null, times: DatabaseTimes, formatWhen = relativeAge): string {
   if (times.oldestDatabaseAt === null) return "Some package databases have never been synced";
   return times.lastSyncAt !== null
-    ? `No updates when last checked ${relativeAge(times.lastSyncAt)}`
-    : `No updates in package databases from ${relativeAge(times.oldestDatabaseAt)}`;
+    ? `No updates when last checked ${formatWhen(times.lastSyncAt)}`
+    : `No updates in package databases from ${formatWhen(times.oldestDatabaseAt)}`;
 }
 
 function upToDateHeading(admin: boolean | null, times: DatabaseTimes): React.ReactNode {
@@ -863,8 +872,6 @@ const UpdatesViewContent: React.FC<UpdatesViewProps> = ({
     setErrorDetails(undefined);
     setWarnings([]);
     setLockRetryExhausted(false);
-    // page_status is published by a dedicated effect (see publishPageStatus
-    // effect) so a failed/deferred scheduled run can take precedence.
     try {
       const response = await checkUpdates();
       autoResumedRef.current = false;
@@ -928,12 +935,11 @@ const UpdatesViewContent: React.FC<UpdatesViewProps> = ({
     (latestScheduledRun?.status === "failed" || latestScheduledRun?.status === "skipped" || latestScheduledRun?.status === "unrecorded") &&
     scheduledUndismissed;
 
-  // Single owner of page_status: a failed/deferred scheduled run takes
-  // precedence over the update-count, then the normal check states map through.
+  // A failed or deferred scheduled run takes precedence over the update status.
   useEffect(() => {
     if (scheduledUnacked) {
       const failed = latestScheduledRun?.status === "failed";
-      publishPageStatus({
+      publishUpdateStatus({
         type: failed ? "error" : "warning",
         title: failed ? "Last scheduled upgrade failed" : "Scheduled upgrade needs attention",
       });
@@ -941,37 +947,37 @@ const UpdatesViewContent: React.FC<UpdatesViewProps> = ({
     }
     switch (state) {
       case "checking":
-        publishPageStatus({
+        publishUpdateStatus({
           type: null,
           title: "Checking for package updates…",
           details: { pficon: "spinner", link: false },
         });
         break;
-      case "uptodate":
-        publishPageStatus(databaseTimes.oldestDatabaseAt === null
-          ? { type: "warning", title: upToDateTitle(adminAllowed, databaseTimes) }
-          : {
-            type: null,
-            title: upToDateTitle(adminAllowed, databaseTimes),
-            details: { pficon: "check", link: false },
-          });
+      case "uptodate": {
+        const title = upToDateTitle(adminAllowed, databaseTimes);
+        const healthTitle = upToDateTitle(adminAllowed, databaseTimes, seconds => formatFullTimestamp(new Date(seconds * 1000)));
+        const status: PageStatus = databaseTimes.oldestDatabaseAt === null
+          ? { type: "warning", title }
+          : { type: null, title, details: { pficon: "check", link: false } };
+        publishUpdateStatus(status, healthTitle);
         break;
+      }
       case "available":
-        publishPageStatus({
+        publishUpdateStatus({
           type: "info",
           title: `${plural(updates.length, "update")} available`,
           details: { pficon: "enhancement" },
         });
         break;
       case "applying":
-        publishPageStatus({
+        publishUpdateStatus({
           type: null,
           title: "Upgrading packages…",
           details: { pficon: "spinner", link: false },
         });
         break;
       case "success":
-        publishPageStatus(updates.length > 0
+        publishUpdateStatus(updates.length > 0
           ? {
             type: "info",
             title: `Packages upgraded; ${plural(updates.length, "update")} still available`,
@@ -980,10 +986,10 @@ const UpdatesViewContent: React.FC<UpdatesViewProps> = ({
           : { type: null, title: "Packages upgraded", details: { pficon: "check", link: false } });
         break;
       case "notchecked":
-        publishPageStatus({ type: "warning", title: "Could not check for package updates" });
+        publishUpdateStatus({ type: "warning", title: "Could not check for package updates" });
         break;
       case "error":
-        publishPageStatus({
+        publishUpdateStatus({
           type: "error",
           title: errorOrigin === "upgrade" ? "Package upgrade failed" : "Failed to check for package updates",
         });

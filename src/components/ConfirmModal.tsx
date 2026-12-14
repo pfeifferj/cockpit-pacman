@@ -45,8 +45,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   children,
 }) => {
   const titleId = useId();
+  // Callers can clear the confirmation target as soon as the dialog closes.
+  if (!isOpen) return null;
   return (
-    <Modal variant={ModalVariant.small} isOpen={isOpen} onClose={onClose} aria-labelledby={titleId}>
+    <Modal variant={ModalVariant.small} isOpen onClose={onClose} aria-labelledby={titleId}>
       <ModalHeader
         title={title}
         labelId={titleId}
