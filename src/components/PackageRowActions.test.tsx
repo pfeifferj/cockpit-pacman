@@ -308,17 +308,19 @@ describe("PackageRowActions", () => {
   });
 
   it("times out an Undo toast after at least 8 s", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderActions({ installedVersion: "9.1-1", repository: "extra", syncVersion: "9.1-1" });
+    const menu = await openMenu();
+    await vi.waitFor(() => expect(item(menu, "Ignore vim")).not.toHaveAttribute("aria-disabled", "true"));
+
+    // jsdom uses an interval for focus updates and animation frames.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      renderActions({ installedVersion: "9.1-1", repository: "extra", syncVersion: "9.1-1" });
-      const menu = await openMenu();
-      await vi.waitFor(() => expect(item(menu, "Ignore vim")).not.toHaveAttribute("aria-disabled", "true"));
       await act(async () => {
         fireEvent.click(item(menu, "Ignore vim"));
       });
-      expect(await screen.findByText("vim is now ignored during upgrades")).toBeInTheDocument();
+      expect(screen.getByText("vim is now ignored during upgrades")).toBeInTheDocument();
       await act(async () => {
-        vi.advanceTimersByTime(7900);
+        vi.advanceTimersByTime(7999);
       });
       expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
       await act(async () => {

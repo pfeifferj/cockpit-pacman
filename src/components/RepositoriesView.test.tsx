@@ -151,7 +151,7 @@ describe("RepositoriesView", () => {
       expect(screen.getByText("[core]")).toBeInTheDocument();
     });
     const coreEl = screen.getByText("[core]");
-    expect(coreEl).toHaveStyle({ fontFamily: "var(--pf-t--global--font--family--mono)" });
+    expect(coreEl.style.fontFamily).toBe("var(--pf-t--global--font--family--mono)");
   });
 
   it("offers SigLevel help as a named button", async () => {

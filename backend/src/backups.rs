@@ -25,7 +25,7 @@ impl std::error::Error for ConfigChanged {}
 
 pub fn file_revision(contents: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(contents))
+    hex::encode(Sha256::digest(contents))
 }
 
 pub fn check_revision(contents: &[u8], expected: &str) -> Result<()> {
@@ -333,6 +333,14 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn file_revision_is_lowercase_sha256_with_two_digits_per_byte() {
+        assert_eq!(
+            file_revision(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
 
     struct TestStore {
         dir: PathBuf,
