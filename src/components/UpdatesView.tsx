@@ -2137,7 +2137,11 @@ const UpdatesViewContent: React.FC<UpdatesViewProps> = ({
           {notices}
         </ExpandableSection>
       ) : notices}
-      {scheduledHistoryWarning && <Alert variant="warning" isInline title="Scheduled upgrade history is incomplete">{scheduledHistoryWarning}</Alert>}
+      {scheduledHistoryWarning && (
+        <Alert variant="warning" isInline title="Scheduled upgrade history is incomplete" className="pf-v6-u-mb-md">
+          {scheduledHistoryWarning}
+        </Alert>
+      )}
       {scheduledAlert}
       {scheduledRunLine}
       {dismissedNoticesSection}
